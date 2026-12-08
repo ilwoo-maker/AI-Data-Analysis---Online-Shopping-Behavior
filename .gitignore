@@ -1,0 +1,19 @@
+# Raw & cached datasets
+data/
+*.csv
+*.zip
+*.source.txt
+
+# Downloaded fonts & temp downloads
+*.ttf
+*.part
+
+# Jupyter & Python artifacts
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
