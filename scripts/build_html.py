@@ -491,7 +491,7 @@ def render_code_cell(cell_idx: int, cell: dict) -> str:
         f'<div class="code-box">'
         f'<div class="code-head">'
         f'<span class="exec-badge">{ec_str}</span>'
-        f'<span class="code-meta">Python · 실질 {rl}줄</span>'
+        f'<span class="code-meta">Python</span>'
         f'<button type="button" class="copy-btn" onclick="copyCode(this)">복사</button>'
         f"</div>"
         f'<pre class="code-pre"><code>{highlighted}</code></pre>'
@@ -499,13 +499,13 @@ def render_code_cell(cell_idx: int, cell: dict) -> str:
     )
 
     if cell_idx in EXPOSED_CODE_CELLS:
-        code_html = code_box
+        code_html = f'<div class="core-code-wrap">{code_box}</div>'
     else:
         label = COLLAPSED_CODE_LABELS.get(cell_idx, f"Python 코드 보기 — 셀 {cell_idx}")
         code_html = (
             f'<details class="code-fold">'
             f'<summary><span class="fold-title">{html.escape(label)}</span>'
-            f'<span class="fold-meta">{ec_str} · {rl}줄</span></summary>'
+            f'<span class="fold-meta">{ec_str}</span></summary>'
             f"{code_box}"
             f"</details>"
         )
@@ -518,12 +518,14 @@ def render_code_cell(cell_idx: int, cell: dict) -> str:
 CONTROL_BAR_HTML = """
 <div class="control-bar" role="region" aria-label="튜토리얼 보기 설정 및 다운로드">
   <div class="guide-text">
-    <strong>읽기 안내:</strong> 흐름 이해에 핵심인 <strong>코드 18개·그래프 13개·핵심 표 14개</strong>는 기본으로 펼쳐 두고,
-    세부 구현 코드 <strong>20개</strong>와 보조 미리보기 표 <strong>8개</strong>는 접어 두었습니다. 각 항목을 누르거나 아래 버튼으로 한 번에 확인해 보세요.
+    <strong>읽기 안내:</strong> 기본 화면에서는 핵심 <strong>코드 18개·그래프 13개·핵심 표 14개</strong>를 펼쳐 두고, 세부 구현 코드 <strong>20개</strong>와 보조 표 <strong>8개</strong>는 접어 두었습니다. 아래 버튼으로 코드 표시 모드를 자유롭게 바꿀 수 있습니다.
   </div>
   <div class="control-actions">
-    <button type="button" class="ctrl-btn" onclick="setFolds('details.code-fold', true)">전체 코드 펼치기</button>
-    <button type="button" class="ctrl-btn" onclick="setFolds('details.code-fold', false)">전체 코드 접기</button>
+    <div class="mode-group" role="group" aria-label="코드 보기 모드">
+      <button type="button" class="ctrl-btn mode-btn" data-mode="results" aria-pressed="false" onclick="setCodeMode('results')">결과 중심으로 보기 (코드 0개)</button>
+      <button type="button" class="ctrl-btn mode-btn is-active" data-mode="core" aria-pressed="true" onclick="setCodeMode('core')">핵심 코드만 보기 · 기본 (18개)</button>
+      <button type="button" class="ctrl-btn mode-btn" data-mode="all" aria-pressed="false" onclick="setCodeMode('all')">전체 코드 보기 (38개)</button>
+    </div>
     <button type="button" class="ctrl-btn" onclick="toggleAuxTables(this)">보조 표 모두 펼치기</button>
     <a class="ctrl-link" href="./final_shopping_tutorial_v3.ipynb" download>원본 .ipynb 다운로드</a>
     <a class="ctrl-link ctrl-link-accent" href="https://colab.research.google.com/github/ilwoo-maker/ilwoo-maker.github.io/blob/main/final_shopping_tutorial_v3.ipynb" target="_blank" rel="noopener noreferrer">Google Colab에서 열기</a>
@@ -642,6 +644,27 @@ def build_html(nb_path: Path, out_path: Path) -> None:
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
+  }}
+  .mode-group {{
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-right: 6px;
+    border-right: 1px solid var(--accent-border);
+  }}
+  .ctrl-btn.is-active {{
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }}
+  .ctrl-btn.is-active:hover {{
+    background: #163d6b;
+    color: #fff;
+    border-color: #163d6b;
+  }}
+  body.hide-core-code .core-code-wrap,
+  body.hide-core-code details.code-fold {{
+    display: none;
   }}
   .ctrl-btn, .ctrl-link {{
     appearance: none;
@@ -987,9 +1010,15 @@ def build_html(nb_path: Path, out_path: Path) -> None:
   </main>
   <a href="#top" class="top-btn" aria-label="맨 위로 이동">↑ 맨 위로</a>
   <script>
-    function setFolds(selector, openState) {{
-      document.querySelectorAll(selector).forEach(function(el) {{
-        el.open = openState;
+    function setCodeMode(mode) {{
+      document.body.classList.toggle('hide-core-code', mode === 'results');
+      document.querySelectorAll('details.code-fold').forEach(function(el) {{
+        el.open = (mode === 'all');
+      }});
+      document.querySelectorAll('.mode-btn').forEach(function(btn) {{
+        var active = btn.getAttribute('data-mode') === mode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       }});
     }}
     function toggleAuxTables(btn) {{
