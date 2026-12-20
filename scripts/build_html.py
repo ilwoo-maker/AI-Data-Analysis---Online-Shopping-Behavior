@@ -71,10 +71,20 @@ def escape_stray_lt(text: str) -> str:
 
 
 def sanitize_embedded_html(raw: str) -> str:
-    """Keep pandas/notebook HTML valid while ensuring '< 0.001' and '<6시간' render literally."""
-    # Scope pandas <style> selectors safely if present (leave structure intact)
-    cleaned = escape_stray_lt(raw)
-    # Remove trailing/leading whitespace bloat
+    """Keep pandas/notebook HTML clean, static, and safely escaped for GitHub Pages."""
+    cleaned = raw
+    # Strip embedded <script> blocks (Colab interactive widgets that error offline)
+    cleaned = re.sub(r"<script\b[^>]*>[\s\S]*?</script>", "", cleaned, flags=re.I)
+    # Strip embedded <style scoped> blocks (leaks global .dataframe thead th { text-align: right })
+    cleaned = re.sub(r"<style\b[^>]*>[\s\S]*?</style>", "", cleaned, flags=re.I)
+    # Strip Colab interactive toolbar buttons
+    cleaned = re.sub(r'<div class="colab-df-buttons">[\s\S]*?</div>', "", cleaned, flags=re.I)
+    cleaned = re.sub(r'<div class="colab-df-quickchart">[\s\S]*?</div>', "", cleaned, flags=re.I)
+    cleaned = re.sub(r'<button class="colab-df-convert"[\s\S]*?</button>', "", cleaned, flags=re.I)
+    # Remove inline right-align from pandas header rows so headers align cleanly above left-aligned cells
+    cleaned = re.sub(r'<tr\s+style="text-align:\s*right;">', "<tr>", cleaned, flags=re.I)
+    # Escape stray '<' (e.g., '< 0.001', '<6시간') so they render literally
+    cleaned = escape_stray_lt(cleaned)
     return cleaned.strip()
 
 
@@ -438,7 +448,7 @@ def render_outputs(cell_idx: int, outputs: list) -> str:
                 b64 = b64.strip()
                 parts.append(
                     f'<figure class="chart-wrap">'
-                    f'<img src="data:image/png;base64,{b64}" alt="분석 시각화 그래프 (셀 {cell_idx})" loading="lazy">'
+                    f'<img src="data:image/png;base64,{b64}" alt="분석 시각화 그래프 (셀 {cell_idx})">'
                     f"</figure>"
                 )
             elif "text/html" in data:
@@ -728,11 +738,11 @@ def build_html(nb_path: Path, out_path: Path) -> None:
   .table-wrap table, .md-table {{
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.88rem;
-    line-height: 1.5;
+    font-size: 0.84rem;
+    line-height: 1.48;
   }}
   .table-wrap th, .table-wrap td, .md-table th, .md-table td {{
-    padding: 8px 11px;
+    padding: 7px 9px;
     border-bottom: 1px solid var(--border);
     text-align: left;
     vertical-align: top;
@@ -741,6 +751,7 @@ def build_html(nb_path: Path, out_path: Path) -> None:
     background: #f1f5f9;
     color: #0f172a;
     font-weight: 600;
+    text-align: left !important;
     white-space: nowrap;
   }}
   .table-wrap tbody tr:nth-child(even) td {{ background: #fafcff; }}
@@ -825,9 +836,9 @@ def build_html(nb_path: Path, out_path: Path) -> None:
     font-weight: 600;
     color: #334155;
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     list-style: none;
     user-select: none;
   }}
@@ -839,9 +850,10 @@ def build_html(nb_path: Path, out_path: Path) -> None:
   .native-details-wrap details > summary::before {{
     content: "▸";
     color: var(--accent);
-    margin-right: 6px;
+    margin-right: 2px;
     transition: transform 0.15s;
     display: inline-block;
+    flex-shrink: 0;
   }}
   details[open] > summary::before {{ transform: rotate(90deg); }}
   .fold-title {{ flex: 1; }}
@@ -851,6 +863,7 @@ def build_html(nb_path: Path, out_path: Path) -> None:
     font-weight: 400;
     color: var(--muted);
     white-space: nowrap;
+    margin-left: auto;
   }}
   details.code-fold > .code-box {{
     border: none;
