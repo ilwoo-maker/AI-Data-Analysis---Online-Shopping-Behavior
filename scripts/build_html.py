@@ -481,12 +481,31 @@ def render_outputs(cell_idx: int, outputs: list) -> str:
     return "\n".join(parts)
 
 
+def is_compact_helper_cell(cell_idx: int, outputs: list) -> Tuple[bool, str]:
+    """Check if a folded helper cell only has short 1-2 line stdout status messages."""
+    if cell_idx in EXPOSED_CODE_CELLS or cell_idx not in HELPER_STATUS_CELLS or not outputs:
+        return False, ""
+    texts: List[str] = []
+    for out in outputs:
+        if out.get("output_type") != "stream":
+            return False, ""
+        t = "".join(out.get("text", [])).strip()
+        if len(t.splitlines()) > 2:
+            return False, ""
+        if t:
+            texts.append(t)
+    return (len(texts) > 0), " · ".join(texts)
+
+
 def render_code_cell(cell_idx: int, cell: dict) -> str:
     src = "".join(cell.get("source", []))
     ec = cell.get("execution_count")
     ec_str = f"In [{ec}]" if ec is not None else "In [ ]"
     rl = real_code_lines(src)
     highlighted = highlight_python(src)
+    outputs = cell.get("outputs", [])
+    compact_helper, helper_msg = is_compact_helper_cell(cell_idx, outputs)
+
     code_box = (
         f'<div class="code-box">'
         f'<div class="code-head">'
@@ -500,6 +519,22 @@ def render_code_cell(cell_idx: int, cell: dict) -> str:
 
     if cell_idx in EXPOSED_CODE_CELLS:
         code_html = f'<div class="core-code-wrap">{code_box}</div>'
+        out_html = render_outputs(cell_idx, outputs)
+        out_block = f'<div class="cell-outputs">{out_html}</div>' if out_html else ""
+        sec_cls = "cell cell-code"
+    elif compact_helper:
+        label = COLLAPSED_CODE_LABELS.get(cell_idx, f"Python 코드 보기 — 셀 {cell_idx}")
+        log_html = f'<div class="fold-log">✓ 실행 완료: {html.escape(helper_msg)}</div>'
+        code_html = (
+            f'<details class="code-fold">'
+            f'<summary><span class="fold-title">{html.escape(label)}</span>'
+            f'<span class="fold-status">✓ 완료</span>'
+            f'<span class="fold-meta">{ec_str}</span></summary>'
+            f"{code_box}{log_html}"
+            f"</details>"
+        )
+        out_block = ""
+        sec_cls = "cell cell-code cell-code-compact"
     else:
         label = COLLAPSED_CODE_LABELS.get(cell_idx, f"Python 코드 보기 — 셀 {cell_idx}")
         code_html = (
@@ -509,11 +544,26 @@ def render_code_cell(cell_idx: int, cell: dict) -> str:
             f"{code_box}"
             f"</details>"
         )
+        out_html = render_outputs(cell_idx, outputs)
+        out_block = f'<div class="cell-outputs">{out_html}</div>' if out_html else ""
+        sec_cls = "cell cell-code"
 
-    out_html = render_outputs(cell_idx, cell.get("outputs", []))
-    out_block = f'<div class="cell-outputs">{out_html}</div>' if out_html else ""
-    return f'<section class="cell cell-code" id="cell-{cell_idx}">{code_html}{out_block}</section>'
+    return f'<section class="{sec_cls}" id="cell-{cell_idx}">{code_html}{out_block}</section>'
 
+
+QUICK_NAV_HTML = """
+<nav class="quick-nav" aria-label="장 빠른 이동">
+  <div class="quick-nav-inner">
+    <a href="#top">1. 동기</a>
+    <a href="#data-prep">2. 데이터</a>
+    <a href="#axis1-exploration">3. 탐색</a>
+    <a href="#axis2-history">4. 재방문</a>
+    <a href="#confounding-weekend">4.5 주말</a>
+    <a href="#axis3-ml">5. 머신러닝</a>
+    <a href="#conclusion">6. 결론</a>
+  </div>
+</nav>
+"""
 
 CONTROL_BAR_HTML = """
 <div class="control-bar" role="region" aria-label="튜토리얼 보기 설정 및 다운로드">
@@ -596,10 +646,44 @@ def build_html(nb_path: Path, out_path: Path) -> None:
     word-break: keep-all;
     overflow-wrap: break-word;
   }}
+  .quick-nav {{
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04);
+  }}
+  .quick-nav-inner {{
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 8px 18px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }}
+  .quick-nav a {{
+    border: none;
+    white-space: nowrap;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 4px 10px;
+    border-radius: 999px;
+    transition: background 0.15s, color 0.15s;
+  }}
+  .quick-nav a:hover {{
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: none;
+  }}
   .container {{
     max-width: 980px;
-    margin: 28px auto 64px;
-    padding: 40px 44px 52px;
+    margin: 20px auto 64px;
+    padding: 36px 44px 52px;
     background: var(--paper);
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -695,9 +779,10 @@ def build_html(nb_path: Path, out_path: Path) -> None:
   }}
   .cell-md {{ margin: 14px 0; }}
   .cell-code {{ margin: 14px 0 22px; }}
+  .cell-code-compact {{ margin: 8px 0 10px; }}
   a {{ color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(29, 78, 137, 0.28); }}
   a:hover {{ border-bottom-color: var(--accent); }}
-  a[id] {{ display: block; position: relative; top: -16px; visibility: hidden; border: none; }}
+  a[id] {{ display: block; position: relative; top: -64px; visibility: hidden; border: none; }}
   h2 {{
     margin: 34px 0 12px;
     padding-bottom: 8px;
@@ -751,12 +836,28 @@ def build_html(nb_path: Path, out_path: Path) -> None:
   .callout p:last-child {{ margin-bottom: 0; }}
   .callout ul {{ margin-bottom: 0; }}
   .table-wrap {{
+    position: relative;
     width: 100%;
     overflow-x: auto;
     margin: 12px 0;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: #fff;
+  }}
+  .table-wrap.is-scrollable {{
+    box-shadow: inset -14px 0 14px -14px rgba(15, 23, 42, 0.22);
+  }}
+  .scroll-hint {{
+    display: none;
+    text-align: right;
+    font-size: 0.76rem;
+    color: var(--muted);
+    padding: 3px 10px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border);
+  }}
+  .table-wrap.is-scrollable > .scroll-hint {{
+    display: block;
   }}
   .table-wrap table, .md-table {{
     width: 100%;
@@ -880,6 +981,17 @@ def build_html(nb_path: Path, out_path: Path) -> None:
   }}
   details[open] > summary::before {{ transform: rotate(90deg); }}
   .fold-title {{ flex: 1; }}
+  .fold-status {{
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #0f766e;
+    background: #eefaf8;
+    border: 1px solid #cceee8;
+    border-radius: 999px;
+    padding: 1px 8px;
+    white-space: nowrap;
+    margin-left: auto;
+  }}
   .fold-meta {{
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.78rem;
@@ -887,6 +999,17 @@ def build_html(nb_path: Path, out_path: Path) -> None:
     color: var(--muted);
     white-space: nowrap;
     margin-left: auto;
+  }}
+  .fold-status + .fold-meta {{
+    margin-left: 6px;
+  }}
+  .fold-log {{
+    padding: 6px 14px;
+    font-size: 0.82rem;
+    color: #0f766e;
+    background: #eefaf8;
+    border-top: 1px solid #d5eee9;
+    border-radius: 0 0 8px 8px;
   }}
   details.code-fold > .code-box {{
     border: none;
@@ -1001,6 +1124,7 @@ def build_html(nb_path: Path, out_path: Path) -> None:
 </style>
 </head>
 <body id="top">
+  {QUICK_NAV_HTML}
   <main class="container">
     {"".join(body_parts)}
     <footer class="page-footer">
@@ -1036,6 +1160,23 @@ def build_html(nb_path: Path, out_path: Path) -> None:
         setTimeout(function() {{ btn.textContent = prev; }}, 1400);
       }});
     }}
+    function updateTableScrollHints() {{
+      document.querySelectorAll('.table-wrap').forEach(function(wrap) {{
+        var overflows = wrap.scrollWidth > wrap.clientWidth + 4;
+        wrap.classList.toggle('is-scrollable', overflows);
+        if (overflows && !wrap.querySelector(':scope > .scroll-hint')) {{
+          var hint = document.createElement('div');
+          hint.className = 'scroll-hint';
+          hint.textContent = '↔ 좌우로 스크롤하여 전체 열 보기';
+          wrap.insertBefore(hint, wrap.firstChild);
+        }}
+      }});
+    }}
+    document.addEventListener('DOMContentLoaded', updateTableScrollHints);
+    window.addEventListener('resize', updateTableScrollHints);
+    document.addEventListener('toggle', function() {{
+      setTimeout(updateTableScrollHints, 30);
+    }}, true);
   </script>
 </body>
 </html>
